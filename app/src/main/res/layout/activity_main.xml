@@ -85,7 +85,7 @@
                 <TextView style="@style/Label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ART-NET VAN STERKLICHT" />
+                    android:text="DMX VAN STERKLICHT" />
 
                 <TextView
                     android:id="@+id/big"

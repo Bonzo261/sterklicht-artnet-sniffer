@@ -21,15 +21,16 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private val monitor = Monitor()
-    private var receiver: Receiver? = null
-    @Volatile private var receiverError: String? = null
+    private var receivers = listOf<Receiver>()
+    @Volatile private var artNetError: String? = null
+    @Volatile private var sacnError: String? = null
 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
     private val handler = Handler(Looper.getMainLooper())
-    private var shownUniverse = -1
-    private var universeButtons = listOf<Int>()
+    private var shown: Monitor.Key? = null
+    private var universeButtons = listOf<Monitor.Key>()
     private var frozen = false
     private var percent = true
     private var lastIpCheck = 0L
@@ -119,16 +120,29 @@ class MainActivity : Activity() {
             setReferenceCounted(false)
             acquire()
         }
-        receiver = Receiver(monitor, clock = { SystemClock.elapsedRealtime() }) { receiverError = it }
-            .also { it.start() }
+        val clock = { SystemClock.elapsedRealtime() }
+        receivers = listOf(
+            Receiver(
+                port = ArtNet.PORT,
+                onPacket = { b, n, from -> monitor.receiveArtNet(b, n, from, clock()) },
+                onError = { artNetError = it },
+            ),
+            Receiver(
+                port = Sacn.PORT,
+                multicastGroups = (1..SACN_UNIVERSES).map { Sacn.multicastAddress(it) },
+                onPacket = { b, n, from -> monitor.receiveSacn(b, n, from, clock()) },
+                onError = { sacnError = it },
+            ),
+        )
+        receivers.forEach { it.start() }
         lastIpCheck = 0
         handler.post(tick)
     }
 
     override fun onStop() {
         handler.removeCallbacks(tick)
-        receiver?.stop()
-        receiver = null
+        receivers.forEach { it.stop() }
+        receivers = emptyList()
         multicastLock?.let { if (it.isHeld) it.release() }
         wifiLock?.let { if (it.isHeld) it.release() }
         super.onStop()
@@ -148,48 +162,37 @@ class MainActivity : Activity() {
     private fun refresh(force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         val s = monitor.summary(now)
-        val age = now - s.lastDmx
-        val receiving = s.totalDmx > 0 && s.lastDmx > 0 && age < LOST_MS
-        val err = receiverError
+        val receiving = s.lastDmx > 0 && now - s.lastDmx < LOST_MS
+        val err = listOfNotNull(artNetError, sacnError)
 
-        // Groot oordeel
-        when {
-            err != null -> {
-                status(R.color.bad, "Fout", "Kan niet luisteren")
-                sub.text = err
-            }
-            receiving -> {
-                status(R.color.ok, "Ontvangt", "Ontvangt Art-Net")
-                sub.text = "van ${s.sources.joinToString(", ")} · " +
-                    "${s.universes.size} universe${if (s.universes.size == 1) "" else "s"}"
-            }
-            s.lastDmx > 0 -> {
-                status(R.color.bad, "Geen signaal", "Signaal weg")
-                sub.text = "Laatste pakket ${seconds(age)} geleden"
-            }
-            else -> {
-                status(R.color.muted, "Wacht", "Wacht op signaal…")
-                sub.text = "Luistert op UDP-poort ${ArtNet.PORT}"
-            }
+        // Groot oordeel: komt er iets binnen, via welk protocol?
+        val live = Monitor.Proto.values().filter { p ->
+            (s.lastByProto[p] ?: 0L).let { it > 0 && now - it < LOST_MS }
         }
+        when {
+            receiving -> status(R.color.ok, "Ontvangt", "Ontvangt " + live.joinToString(" + ") { it.label })
+            s.lastDmx > 0 -> status(R.color.bad, "Geen signaal", "Signaal weg")
+            artNetError != null && sacnError != null -> status(R.color.bad, "Fout", "Kan niet luisteren")
+            else -> status(R.color.muted, "Wacht", "Wacht op signaal…")
+        }
+        sub.text = (Monitor.Proto.values().map { protoLine(it, s, now) } + err).joinToString("\n")
+
         statRate.text = s.perSecond.toString()
         statTotal.text = s.totalDmx.toString()
         statMissed.text = (s.missed + s.outOfOrder).toString()
         statMissed.setTextColor(getColor(if (s.missed + s.outOfOrder > 0) R.color.yellow else R.color.text))
 
-        // Universe-knoppen
-        if (s.universes != universeButtons) buildUniverseButtons(s.universes)
-        if (shownUniverse !in s.universes && s.universes.isNotEmpty()) selectUniverse(s.universes.first())
+        // Knoppen per stroom (protocol + universe)
+        if (s.streams != universeButtons) buildUniverseButtons(s.streams)
+        if (shown !in s.streams && s.streams.isNotEmpty()) selectStream(s.streams.first())
 
-        val u = if (shownUniverse >= 0) monitor.snapshot(shownUniverse, now) else null
-        showWarnings(s, u, receiving, now)
+        val u = shown?.let { monitor.snapshot(it, now) }
+        showWarnings(s, u, now)
 
         if (u == null) {
             uniInfo.text = "Nog niets ontvangen."
         } else {
-            uniInfo.text = "Universe ${ArtNet.sterklichtUniverse(u.portAddress)} = Art-Net " +
-                "${ArtNet.portAddressText(u.portAddress)} · ${u.length} kanalen · " +
-                "${u.perSecond}/s · protocol ${u.protocol}"
+            uniInfo.text = streamInfo(u)
             if (!frozen || force) {
                 grid.values = u.values
                 grid.changedAt = u.changedAt
@@ -208,12 +211,12 @@ class MainActivity : Activity() {
 
         others.text = buildString {
             if (s.otherPackets.isNotEmpty()) {
-                append("Andere Art-Net-pakketten: ")
+                append("Andere pakketten: ")
                 append(s.otherPackets.entries.joinToString(", ") { "${it.key} ${it.value}×" })
             }
             if (s.ignored > 0) {
                 if (isNotEmpty()) append('\n')
-                append("Geen Art-Net op poort ${ArtNet.PORT}: ${s.ignored}×")
+                append("Onbekende pakketten op poort ${ArtNet.PORT}/${Sacn.PORT}: ${s.ignored}×")
             }
         }
 
@@ -223,16 +226,45 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showWarnings(s: Monitor.Summary, u: Monitor.UniverseInfo?, receiving: Boolean, now: Long) {
+    /** "Art-Net: van 192.168.1.40" / "sACN: niets ontvangen" / "…: weg sinds 3,2 s". */
+    private fun protoLine(p: Monitor.Proto, s: Monitor.Summary, now: Long): String {
+        val last = s.lastByProto[p] ?: 0L
+        val n = s.streams.count { it.proto == p }
+        return when {
+            last == 0L -> "${p.label}: niets ontvangen"
+            now - last < LOST_MS -> "${p.label}: van ${s.sourcesByProto[p].orEmpty().joinToString(", ")} · " +
+                "$n universe${if (n == 1) "" else "s"}"
+            else -> "${p.label}: weg sinds ${seconds(now - last)}"
+        }
+    }
+
+    private fun streamInfo(u: Monitor.StreamInfo): String {
+        val k = u.key
+        val common = "${u.length} kanalen · ${u.perSecond}/s · van ${u.source}"
+        return when (k.proto) {
+            Monitor.Proto.ARTNET -> "Universe ${k.universe} = Art-Net " +
+                "${ArtNet.portAddressText(k.universe - 1)} · $common · protocol ${u.protocolVersion}"
+            Monitor.Proto.SACN -> "Universe ${k.universe} = sACN ${k.universe} " +
+                "(multicast ${Sacn.multicastAddress(k.universe)}) · $common · " +
+                "bron „${u.sourceName}” · prioriteit ${u.priority}"
+        }
+    }
+
+    private fun showWarnings(s: Monitor.Summary, u: Monitor.StreamInfo?, now: Long) {
         val lines = mutableListOf<String>()
         if (u?.otherSource != null) {
-            lines += "Twee bronnen sturen naar universe ${ArtNet.sterklichtUniverse(u.portAddress)}: " +
+            lines += "Twee bronnen sturen ${u.key.proto.label} naar universe ${u.key.universe}: " +
                 "${u.otherSource} en ${u.source}. Draait Sterklicht twee keer, of zendt er nog een tafel?"
         }
-        if (receiving && u != null && now - u.lastSeen < LOST_MS && u.perSecond in 1 until EXPECTED_MIN) {
+        if (u != null && now - u.lastSeen < LOST_MS && u.perSecond in 1 until EXPECTED_MIN) {
             lines += "Maar ${u.perSecond} pakketten per seconde; Sterklicht stuurt er 44. " +
                 "De wifi laat pakketten vallen, of Sterklicht heeft het druk."
         }
+        if (u != null && u.terminated) {
+            lines += "Sterklicht heeft de sACN-stroom van universe ${u.key.universe} netjes beëindigd " +
+                "(afgesloten of sACN uitgezet)."
+        }
+        if (u != null && u.preview) lines += "Deze sACN-stroom is als voorvertoning gemarkeerd; nodes negeren hem."
         if (s.missed > 0) lines += "${s.missed} pakketten gemist (volgnummer sprong vooruit)."
         if (s.outOfOrder > 0) lines += "${s.outOfOrder} pakketten in de verkeerde volgorde of dubbel."
         warn.visibility = if (lines.isEmpty()) View.GONE else View.VISIBLE
@@ -248,27 +280,25 @@ class MainActivity : Activity() {
         big.setTextColor(c)
     }
 
-    private fun buildUniverseButtons(list: List<Int>) {
+    private fun buildUniverseButtons(list: List<Monitor.Key>) {
         universeButtons = list
         universes.removeAllViews()
         val d = resources.displayMetrics.density
-        for (pa in list) {
+        for (k in list) {
             val b = Button(this, null, 0, R.style.Btn)
-            b.text = ArtNet.sterklichtUniverse(pa).toString()
-            b.minWidth = (52 * d).toInt()
-            b.minimumWidth = (52 * d).toInt()
-            b.isActivated = pa == shownUniverse
-            b.setOnClickListener { selectUniverse(pa) }
+            b.text = k.label
+            b.isActivated = k == shown
+            b.setOnClickListener { selectStream(k) }
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (44 * d).toInt())
             lp.marginEnd = (4 * d).toInt()
             universes.addView(b, lp)
         }
     }
 
-    private fun selectUniverse(pa: Int) {
-        shownUniverse = pa
+    private fun selectStream(k: Monitor.Key) {
+        shown = k
         for (i in 0 until universes.childCount) {
-            universes.getChildAt(i).isActivated = universeButtons.getOrNull(i) == pa
+            universes.getChildAt(i).isActivated = universeButtons.getOrNull(i) == k
         }
         refresh(force = true)
     }
@@ -330,11 +360,14 @@ class MainActivity : Activity() {
     companion object {
         const val LOST_MS = 1500L
         const val EXPECTED_MIN = 30
+        /** Voor zoveel sACN-universes meldt de app zich aan bij de multicastgroep. */
+        const val SACN_UNIVERSES = 16
 
         val HELP = """
             1. Telefoon en Sterklicht-computer op hetzelfde netwerk (wifi).
-            2. In Sterklicht: Beheer › Netwerk instellen… › vink Art-Net aan en kies de netwerkkaart van dat netwerk.
-            3. Komt er niets binnen? Kies in Sterklicht „Naar één node” en vul het adres hierboven in. Veel wifi-routers laten broadcast slecht door; zo stuurt Sterklicht rechtstreeks naar deze telefoon.
+            2. In Sterklicht: Beheer › Netwerk instellen… › kies de netwerkkaart van dat netwerk en vink Art-Net en/of sACN aan.
+            3. Komt er niets binnen? Kies bij Art-Net of sACN „Naar één node” en vul het adres hierboven in. Veel wifi-routers laten broadcast en multicast slecht door; zo stuurt Sterklicht rechtstreeks naar deze telefoon.
+            sACN via multicast ziet de app voor universe 1 t/m 16.
             4. Zitten je nodes op een 2.x.x.x-netwerk, dan ziet de telefoon dat alleen als hij ook in dat netwerk zit.
             Zet de app op de voorgrond: op de achtergrond luistert hij niet.
         """.trimIndent()

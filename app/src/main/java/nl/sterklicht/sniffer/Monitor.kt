@@ -1,13 +1,22 @@
 package nl.sterklicht.sniffer
 
 /**
- * Houdt bij wat er binnenkomt, per universe. Thread-veilig: de ontvanger schrijft,
- * het scherm leest met [snapshot] en [summary].
+ * Houdt bij wat er binnenkomt, per protocol en universe. Universes zijn genummerd
+ * zoals in Sterklicht (vanaf 1). Thread-veilig: de ontvangers schrijven, het scherm
+ * leest met [snapshot] en [summary].
  */
 class Monitor {
 
-    /** Stand van één universe. Alleen gebruiken binnen de lock van [Monitor]. */
-    private class Universe(val portAddress: Int) {
+    enum class Proto(val label: String) { ARTNET("Art-Net"), SACN("sACN") }
+
+    /** Eén stroom: een universe via één protocol. */
+    data class Key(val proto: Proto, val universe: Int) : Comparable<Key> {
+        override fun compareTo(other: Key) =
+            compareValuesBy(this, other, { it.universe }, { it.proto.ordinal })
+        val label get() = "${proto.label} $universe"
+    }
+
+    private class Stream {
         val values = ByteArray(ArtNet.CHANNELS)
         val changedAt = LongArray(ArtNet.CHANNELS)
         var length = 0
@@ -16,15 +25,21 @@ class Monitor {
         var outOfOrder = 0L
         var lastSeq = -1
         var lastSeen = 0L
-        var protocol = 0
         var source = ""
         var otherSource: String? = null
         var otherSourceAt = 0L
         val arrivals = ArrayDeque<Long>()
+        // Art-Net
+        var protocolVersion = 0
+        // sACN
+        var sourceName = ""
+        var priority = 0
+        var terminated = false
+        var preview = false
     }
 
-    class UniverseInfo(
-        val portAddress: Int,
+    class StreamInfo(
+        val key: Key,
         val values: ByteArray,
         val changedAt: LongArray,
         val length: Int,
@@ -33,128 +48,191 @@ class Monitor {
         val outOfOrder: Long,
         val perSecond: Int,
         val lastSeen: Long,
-        val protocol: Int,
         val source: String,
         /** Een tweede bron die de afgelopen seconden naar dezelfde universe stuurde. */
         val otherSource: String?,
+        val protocolVersion: Int,
+        val sourceName: String,
+        val priority: Int,
+        val terminated: Boolean,
+        val preview: Boolean,
     )
 
     class Summary(
-        /** Port-Addresses die ooit iets ontvingen, oplopend. */
-        val universes: List<Int>,
+        /** Alle stromen die ooit iets ontvingen, op universe en dan protocol. */
+        val streams: List<Key>,
         val lastDmx: Long,
         val totalDmx: Long,
         val perSecond: Int,
         val missed: Long,
         val outOfOrder: Long,
-        val sources: List<String>,
+        /** Per protocol: laatste pakket en afzenders. */
+        val lastByProto: Map<Proto, Long>,
+        val sourcesByProto: Map<Proto, List<String>>,
         val otherPackets: Map<String, Long>,
         val ignored: Long,
     )
 
     private val lock = Any()
-    private val universes = sortedMapOf<Int, Universe>()
+    private val streams = sortedMapOf<Key, Stream>()
     private val other = linkedMapOf<String, Long>()
     private var ignored = 0L
 
-    /** Verwerkt één UDP-pakket. [now] in milliseconden (monotone klok). */
-    fun receive(buf: ByteArray, len: Int, source: String, now: Long) {
+    /** Een UDP-pakket van poort 6454. [now] in milliseconden (monotone klok). */
+    fun receiveArtNet(buf: ByteArray, len: Int, source: String, now: Long) {
         val p = ArtNet.parse(buf, len)
         synchronized(lock) {
             when (p) {
                 null -> ignored++
-                is ArtNet.Other -> {
-                    val k = ArtNet.opName(p.opCode)
-                    other[k] = (other[k] ?: 0L) + 1
+                is ArtNet.Other -> count("Art-Net ${ArtNet.opName(p.opCode)}")
+                is ArtNet.Dmx -> {
+                    val s = stream(Key(Proto.ARTNET, ArtNet.sterklichtUniverse(p.portAddress)), source, now)
+                    s.protocolVersion = p.protocol
+                    if (artNetSequenceOk(s, p.sequence)) apply(s, p.data, now)
                 }
-                is ArtNet.Dmx -> accept(p, source, now)
             }
         }
     }
 
-    private fun accept(p: ArtNet.Dmx, source: String, now: Long) {
-        val u = universes.getOrPut(p.portAddress) { Universe(p.portAddress) }
+    /** Een UDP-pakket van poort 5568. */
+    fun receiveSacn(buf: ByteArray, len: Int, source: String, now: Long) {
+        val p = Sacn.parse(buf, len)
+        synchronized(lock) {
+            when (p) {
+                null -> ignored++
+                is Sacn.Other -> count("sACN vector ${p.vector}")
+                is Sacn.Data -> {
+                    if (p.startCode != 0) {
+                        count("sACN startcode 0x%02X".format(p.startCode))
+                        return
+                    }
+                    val s = stream(Key(Proto.SACN, p.universe), source, now)
+                    s.sourceName = p.sourceName
+                    s.priority = p.priority
+                    s.preview = p.preview
+                    s.terminated = p.terminated
+                    if (sacnSequenceOk(s, p.sequence) && !p.terminated) apply(s, p.data, now)
+                }
+            }
+        }
+    }
+
+    private fun count(what: String) {
+        other[what] = (other[what] ?: 0L) + 1
+    }
+
+    private fun stream(key: Key, source: String, now: Long): Stream {
+        val s = streams.getOrPut(key) { Stream() }
         // Lange stilte (Sterklicht herstart): volgnummer opnieuw laten beginnen.
-        if (now - u.lastSeen > RESYNC_MS) u.lastSeq = -1
-        u.packets++
-        u.lastSeen = now
-        u.arrivals.addLast(now)
-        prune(u, now)
-        if (u.source.isNotEmpty() && source != u.source) {
-            u.otherSource = u.source
-            u.otherSourceAt = now
+        if (now - s.lastSeen > RESYNC_MS) s.lastSeq = -1
+        s.packets++
+        s.lastSeen = now
+        s.arrivals.addLast(now)
+        prune(s, now)
+        if (s.source.isNotEmpty() && source != s.source) {
+            s.otherSource = s.source
+            s.otherSourceAt = now
         }
-        u.source = source
-        u.protocol = p.protocol
-        if (!sequenceOk(u, p.sequence)) return // te laat binnen: negeren, zoals een node doet
-        for (i in p.data.indices) {
-            if (u.values[i] != p.data[i]) {
-                u.values[i] = p.data[i]
-                u.changedAt[i] = now
-            }
-        }
-        u.length = p.data.size
+        s.source = source
+        return s
     }
 
-    /**
-     * Controleert het volgnummer (1..255, 0 = uit). Telt gemiste pakketten en
-     * pakketten die in de verkeerde volgorde binnenkomen. False = pakket negeren.
-     */
-    private fun sequenceOk(u: Universe, seq: Int): Boolean {
+    private fun apply(s: Stream, data: ByteArray, now: Long) {
+        for (i in data.indices) {
+            if (s.values[i] != data[i]) {
+                s.values[i] = data[i]
+                s.changedAt[i] = now
+            }
+        }
+        s.length = data.size
+    }
+
+    /** Art-Net: volgnummer 1..255, 0 = uit. False = te laat binnen, negeren. */
+    private fun artNetSequenceOk(s: Stream, seq: Int): Boolean {
         if (seq == 0) {
-            u.lastSeq = -1
+            s.lastSeq = -1
             return true
         }
-        val last = u.lastSeq
+        val last = s.lastSeq
         if (last > 0) {
             val expected = last % 255 + 1
             if (seq != expected) {
                 val ahead = Math.floorMod(seq - expected, 255) // 1..254
                 if (ahead <= 127) {
-                    u.missed += ahead
+                    s.missed += ahead
                 } else {
-                    u.outOfOrder++
+                    s.outOfOrder++
                     return false
                 }
             }
         }
-        u.lastSeq = seq
+        s.lastSeq = seq
         return true
     }
 
-    private fun prune(u: Universe, now: Long) {
-        while (u.arrivals.isNotEmpty() && now - u.arrivals.first() > 1000) u.arrivals.removeFirst()
+    /**
+     * sACN: volgnummer 0..255 dat rondloopt. Volgens E1.31 is een pakket te laat
+     * als het verschil met het vorige tussen -20 en 0 ligt; dat wordt genegeerd.
+     */
+    private fun sacnSequenceOk(s: Stream, seq: Int): Boolean {
+        val last = s.lastSeq
+        if (last >= 0) {
+            val diff = (seq - last).toByte().toInt() // -128..127
+            if (diff in -19..0) {
+                s.outOfOrder++
+                return false
+            }
+            if (diff > 1) s.missed += diff - 1
+        }
+        s.lastSeq = seq
+        return true
     }
 
-    fun snapshot(portAddress: Int, now: Long): UniverseInfo? = synchronized(lock) {
-        val u = universes[portAddress] ?: return null
-        prune(u, now)
-        UniverseInfo(
-            portAddress = u.portAddress,
-            values = u.values.copyOf(),
-            changedAt = u.changedAt.copyOf(),
-            length = u.length,
-            packets = u.packets,
-            missed = u.missed,
-            outOfOrder = u.outOfOrder,
-            perSecond = u.arrivals.size,
-            lastSeen = u.lastSeen,
-            protocol = u.protocol,
-            source = u.source,
-            otherSource = u.otherSource.takeIf { now - u.otherSourceAt < TWO_SOURCES_MS },
+    private fun prune(s: Stream, now: Long) {
+        while (s.arrivals.isNotEmpty() && now - s.arrivals.first() > 1000) s.arrivals.removeFirst()
+    }
+
+    fun snapshot(key: Key, now: Long): StreamInfo? = synchronized(lock) {
+        val s = streams[key] ?: return null
+        prune(s, now)
+        StreamInfo(
+            key = key,
+            values = s.values.copyOf(),
+            changedAt = s.changedAt.copyOf(),
+            length = s.length,
+            packets = s.packets,
+            missed = s.missed,
+            outOfOrder = s.outOfOrder,
+            perSecond = s.arrivals.size,
+            lastSeen = s.lastSeen,
+            source = s.source,
+            otherSource = s.otherSource.takeIf { now - s.otherSourceAt < TWO_SOURCES_MS },
+            protocolVersion = s.protocolVersion,
+            sourceName = s.sourceName,
+            priority = s.priority,
+            terminated = s.terminated,
+            preview = s.preview,
         )
     }
 
     fun summary(now: Long): Summary = synchronized(lock) {
-        universes.values.forEach { prune(it, now) }
+        streams.values.forEach { prune(it, now) }
+        val last = mutableMapOf<Proto, Long>()
+        val sources = mutableMapOf<Proto, MutableList<String>>()
+        for ((k, s) in streams) {
+            last[k.proto] = maxOf(last[k.proto] ?: 0L, s.lastSeen)
+            val l = sources.getOrPut(k.proto) { mutableListOf() }
+            if (s.source.isNotEmpty() && s.source !in l) l += s.source
+        }
         Summary(
-            universes = universes.keys.toList(),
-            lastDmx = universes.values.maxOfOrNull { it.lastSeen } ?: 0L,
-            totalDmx = universes.values.sumOf { it.packets },
-            perSecond = universes.values.sumOf { it.arrivals.size },
-            missed = universes.values.sumOf { it.missed },
-            outOfOrder = universes.values.sumOf { it.outOfOrder },
-            sources = universes.values.map { it.source }.filter { it.isNotEmpty() }.distinct(),
+            streams = streams.keys.toList(),
+            lastDmx = streams.values.maxOfOrNull { it.lastSeen } ?: 0L,
+            totalDmx = streams.values.sumOf { it.packets },
+            perSecond = streams.values.sumOf { it.arrivals.size },
+            missed = streams.values.sumOf { it.missed },
+            outOfOrder = streams.values.sumOf { it.outOfOrder },
+            lastByProto = last,
+            sourcesByProto = sources,
             otherPackets = LinkedHashMap(other),
             ignored = ignored,
         )
@@ -162,19 +240,12 @@ class Monitor {
 
     /** Tellers op nul; de laatste kanaalwaarden blijven staan. */
     fun resetCounters() = synchronized(lock) {
-        for (u in universes.values) {
-            u.packets = 0
-            u.missed = 0
-            u.outOfOrder = 0
-            u.otherSource = null
+        for (s in streams.values) {
+            s.packets = 0
+            s.missed = 0
+            s.outOfOrder = 0
+            s.otherSource = null
         }
-        other.clear()
-        ignored = 0
-    }
-
-    /** Alles vergeten, ook welke universes er waren. */
-    fun clear() = synchronized(lock) {
-        universes.clear()
         other.clear()
         ignored = 0
     }

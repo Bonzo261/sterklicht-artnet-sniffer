@@ -1,28 +1,31 @@
 package nl.sterklicht.sniffer
 
 import java.net.DatagramPacket
-import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
 /**
- * Luistert op UDP-poort 6454 (alle netwerkkaarten, ook broadcast) en geeft elk
- * pakket aan de [Monitor]. Draait in een eigen thread; [stop] wacht niet.
+ * Luistert op één UDP-poort (alle netwerkkaarten, ook broadcast) en meldt zich
+ * desgewenst aan bij multicastgroepen. Draait in een eigen thread; [stop] wacht niet.
  */
 class Receiver(
-    private val monitor: Monitor,
-    private val port: Int = ArtNet.PORT,
-    private val clock: () -> Long,
+    private val port: Int,
+    private val multicastGroups: List<String> = emptyList(),
+    private val onPacket: (buf: ByteArray, len: Int, from: String) -> Unit,
     private val onError: (String?) -> Unit,
 ) {
     @Volatile private var running = false
-    @Volatile private var socket: DatagramSocket? = null
+    @Volatile private var socket: MulticastSocket? = null
     private var thread: Thread? = null
 
     fun start() {
         if (running) return
         running = true
-        thread = Thread({ loop() }, "artnet-ontvanger").apply {
+        thread = Thread({ loop() }, "ontvanger-$port").apply {
             isDaemon = true
             start()
         }
@@ -35,24 +38,24 @@ class Receiver(
     }
 
     private fun loop() {
-        val buf = ByteArray(1024)
+        val buf = ByteArray(1500)
         while (running) {
             try {
-                DatagramSocket(null).use { s ->
+                MulticastSocket(null).use { s ->
                     socket = s
                     s.reuseAddress = true
                     s.broadcast = true
                     s.soTimeout = 500
                     s.receiveBufferSize = 256 * 1024
                     s.bind(InetSocketAddress(port))
-                    onError(null)
+                    val joinError = joinGroups(s)
+                    onError(joinError)
                     val packet = DatagramPacket(buf, buf.size)
                     while (running) {
                         try {
                             packet.setLength(buf.size)
                             s.receive(packet)
-                            val from = packet.address?.hostAddress ?: "?"
-                            monitor.receive(buf, packet.length, from, clock())
+                            onPacket(buf, packet.length, packet.address?.hostAddress ?: "?")
                         } catch (_: SocketTimeoutException) {
                             // even kijken of we moeten stoppen
                         }
@@ -70,5 +73,35 @@ class Receiver(
                 socket = null
             }
         }
+    }
+
+    /** Meldt zich aan bij de groepen, op de wifi-kaart als die er is. Geeft een fout terug of null. */
+    private fun joinGroups(s: MulticastSocket): String? {
+        if (multicastGroups.isEmpty()) return null
+        val nif = multicastInterface()
+        var failed = 0
+        for (g in multicastGroups) {
+            try {
+                val addr = InetSocketAddress(InetAddress.getByName(g), 0)
+                if (nif != null) s.joinGroup(addr, nif) else s.joinGroup(addr, null)
+            } catch (_: Exception) {
+                failed++
+            }
+        }
+        return if (failed == multicastGroups.size) {
+            "Kan me niet aanmelden voor multicast op poort $port; alleen unicast komt binnen."
+        } else {
+            null
+        }
+    }
+
+    private fun multicastInterface(): NetworkInterface? = try {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && it.supportsMulticast() }
+            .filter { n -> n.inetAddresses.toList().any { it is Inet4Address } }
+            .sortedBy { if (it.name.startsWith("wlan")) 0 else 1 }
+            .firstOrNull()
+    } catch (_: Exception) {
+        null
     }
 }
