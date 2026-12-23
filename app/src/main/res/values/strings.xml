@@ -1,4 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Engels: de standaardtaal, voor elke telefoon die niet op Nederlands staat.
+     Nederlands staat in values-nl. Termen zoals op de website van Sterklicht. -->
 <resources>
-    <string name="app_name">Art-Net Sniffer</string>
+    <string name="app_name" translatable="false">Art-Net Sniffer</string>
+    <!-- Taal van deze teksten; bepaalt ook de schrijfwijze van getallen. -->
+    <string name="language_tag">en-GB</string>
+
+    <!-- Oordeel bovenaan: kort in de kop, lang in het groot. -->
+    <string name="status_receiving_short">Receiving</string>
+    <string name="status_receiving">Receiving %1$s</string>
+    <string name="status_lost_short">No signal</string>
+    <string name="status_lost">Signal lost</string>
+    <string name="status_error_short">Error</string>
+    <string name="status_error">Cannot listen</string>
+    <string name="status_waiting_short">Waiting</string>
+    <string name="status_waiting">Waiting for signal…</string>
+
+    <string name="label_dmx_from">DMX FROM STERKLICHT</string>
+    <string name="label_per_second">PER SECOND</string>
+    <string name="label_received">RECEIVED</string>
+    <string name="label_missed">MISSED</string>
+
+    <!-- Regel per protocol, bijv. "Art-Net: from 192.168.1.40 · 2 universes". -->
+    <string name="proto_nothing">%1$s: nothing received</string>
+    <string name="proto_from">%1$s: from %2$s · %3$s</string>
+    <string name="proto_lost">%1$s: lost for %2$s</string>
+    <plurals name="universes">
+        <item quantity="one">%1$d universe</item>
+        <item quantity="other">%1$d universes</item>
+    </plurals>
+
+    <string name="output">Output</string>
+    <string name="label_universe">UNIVERSE</string>
+    <string name="nothing_yet">Nothing received yet.</string>
+    <string name="stream_common">%1$d channels · %2$d/s · from %3$s</string>
+    <string name="stream_artnet">Universe %1$d = Art-Net %2$s · %3$s · protocol %4$d</string>
+    <string name="stream_sacn">Universe %1$d = sACN %1$d (multicast %2$s) · %3$s · source “%4$s” · priority %5$d</string>
+    <string name="channel_detail">Channel %1$d: %2$d (%3$d%%) · %4$s</string>
+    <string name="channel_unchanged">not changed yet</string>
+    <string name="channel_changed">changed %1$s ago</string>
+    <string name="grid_hint">Yellow outline = just changed. Tap a channel for details.</string>
+
+    <string name="hold">Hold</string>
+    <string name="hold_active">On hold – tap to release</string>
+    <string name="reset_counters">Reset counters</string>
+
+    <string name="warn_two_sources">Two sources are sending %1$s to universe %2$d: %3$s and %4$s. Is Sterklicht running twice, or is another desk sending too?</string>
+    <plurals name="warn_slow">
+        <item quantity="one">Only %1$d packet per second; Sterklicht sends 44. The Wi-Fi is dropping packets, or Sterklicht is busy.</item>
+        <item quantity="other">Only %1$d packets per second; Sterklicht sends 44. The Wi-Fi is dropping packets, or Sterklicht is busy.</item>
+    </plurals>
+    <string name="warn_terminated">Sterklicht has properly ended the sACN stream for universe %1$d (closed, or sACN turned off).</string>
+    <string name="warn_preview">This sACN stream is marked as preview; nodes ignore it.</string>
+    <plurals name="warn_missed">
+        <item quantity="one">%1$d packet missed (the sequence number jumped ahead).</item>
+        <item quantity="other">%1$d packets missed (the sequence number jumped ahead).</item>
+    </plurals>
+    <plurals name="warn_out_of_order">
+        <item quantity="one">%1$d packet out of order or duplicated.</item>
+        <item quantity="other">%1$d packets out of order or duplicated.</item>
+    </plurals>
+
+    <string name="error_listen">Cannot listen on port %1$d: %2$s</string>
+    <string name="error_multicast">Cannot join multicast on port %1$d; only unicast will arrive.</string>
+
+    <string name="other_packets">Other packets: %1$s</string>
+    <string name="unknown_packets">Unknown packets on port %1$d/%2$d: %3$d×</string>
+    <string name="other_sacn_vector">sACN vector %1$d</string>
+    <string name="other_sacn_start_code">sACN start code 0x%1$02X</string>
+
+    <string name="seconds">%1$.1f s</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$d h</string>
+
+    <string name="help_title">Getting a signal</string>
+    <string name="no_network">no network</string>
+    <string name="help">1. Put the phone and the Sterklicht computer on the same network (Wi-Fi).\n2. In Sterklicht, go to Settings › Network › Set up outputs…, choose the network card of that network and turn on Art-Net, sACN or both.\n3. Nothing coming in? Under Art-Net or sACN, choose “To one node” and enter the address shown above. Many Wi-Fi routers handle broadcast and multicast badly; this way Sterklicht sends straight to this phone.\nThe app sees sACN multicast for universes 1 to 16.\n4. If your nodes are on a 2.x.x.x network, the phone only sees that when it is on that network too.\nKeep the app in the foreground: it does not listen in the background.</string>
 </resources>

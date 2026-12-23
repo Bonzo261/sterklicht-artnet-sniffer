@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language_tag">nl-NL</string>
+
+    <string name="status_receiving_short">Ontvangt</string>
+    <string name="status_receiving">Ontvangt %1$s</string>
+    <string name="status_lost_short">Geen signaal</string>
+    <string name="status_lost">Signaal weg</string>
+    <string name="status_error_short">Fout</string>
+    <string name="status_error">Kan niet luisteren</string>
+    <string name="status_waiting_short">Wacht</string>
+    <string name="status_waiting">Wacht op signaal…</string>
+
+    <string name="label_dmx_from">DMX VAN STERKLICHT</string>
+    <string name="label_per_second">PER SECONDE</string>
+    <string name="label_received">ONTVANGEN</string>
+    <string name="label_missed">GEMIST</string>
+
+    <string name="proto_nothing">%1$s: niets ontvangen</string>
+    <string name="proto_from">%1$s: van %2$s · %3$s</string>
+    <string name="proto_lost">%1$s: weg sinds %2$s</string>
+    <plurals name="universes">
+        <item quantity="one">%1$d universe</item>
+        <item quantity="other">%1$d universes</item>
+    </plurals>
+
+    <string name="output">Uitvoer</string>
+    <string name="label_universe">UNIVERSE</string>
+    <string name="nothing_yet">Nog niets ontvangen.</string>
+    <string name="stream_common">%1$d kanalen · %2$d/s · van %3$s</string>
+    <string name="stream_artnet">Universe %1$d = Art-Net %2$s · %3$s · protocol %4$d</string>
+    <string name="stream_sacn">Universe %1$d = sACN %1$d (multicast %2$s) · %3$s · bron „%4$s” · prioriteit %5$d</string>
+    <string name="channel_detail">Kanaal %1$d: %2$d (%3$d%%) · %4$s</string>
+    <string name="channel_unchanged">nog niet veranderd</string>
+    <string name="channel_changed">%1$s geleden veranderd</string>
+    <string name="grid_hint">Geel omrand = net veranderd. Tik een kanaal aan voor details.</string>
+
+    <string name="hold">Vastzetten</string>
+    <string name="hold_active">Vastgezet – tik om los te laten</string>
+    <string name="reset_counters">Tellers op nul</string>
+
+    <string name="warn_two_sources">Twee bronnen sturen %1$s naar universe %2$d: %3$s en %4$s. Draait Sterklicht twee keer, of zendt er nog een tafel?</string>
+    <plurals name="warn_slow">
+        <item quantity="one">Maar %1$d pakket per seconde; Sterklicht stuurt er 44. De wifi laat pakketten vallen, of Sterklicht heeft het druk.</item>
+        <item quantity="other">Maar %1$d pakketten per seconde; Sterklicht stuurt er 44. De wifi laat pakketten vallen, of Sterklicht heeft het druk.</item>
+    </plurals>
+    <string name="warn_terminated">Sterklicht heeft de sACN-stroom van universe %1$d netjes beëindigd (afgesloten of sACN uitgezet).</string>
+    <string name="warn_preview">Deze sACN-stroom is als voorvertoning gemarkeerd; nodes negeren hem.</string>
+    <plurals name="warn_missed">
+        <item quantity="one">%1$d pakket gemist (volgnummer sprong vooruit).</item>
+        <item quantity="other">%1$d pakketten gemist (volgnummer sprong vooruit).</item>
+    </plurals>
+    <plurals name="warn_out_of_order">
+        <item quantity="one">%1$d pakket in de verkeerde volgorde of dubbel.</item>
+        <item quantity="other">%1$d pakketten in de verkeerde volgorde of dubbel.</item>
+    </plurals>
+
+    <string name="error_listen">Kan niet luisteren op poort %1$d: %2$s</string>
+    <string name="error_multicast">Kan me niet aanmelden voor multicast op poort %1$d; alleen unicast komt binnen.</string>
+
+    <string name="other_packets">Andere pakketten: %1$s</string>
+    <string name="unknown_packets">Onbekende pakketten op poort %1$d/%2$d: %3$d×</string>
+    <string name="other_sacn_vector">sACN vector %1$d</string>
+    <string name="other_sacn_start_code">sACN startcode 0x%1$02X</string>
+
+    <string name="seconds">%1$.1f s</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$d uur</string>
+
+    <string name="help_title">Zo krijg je signaal</string>
+    <string name="no_network">geen netwerk</string>
+    <string name="help">1. Telefoon en Sterklicht-computer op hetzelfde netwerk (wifi).\n2. In Sterklicht: Beheer › Netwerk › Uitgangen instellen… › kies de netwerkkaart van dat netwerk en zet Art-Net en/of sACN aan.\n3. Komt er niets binnen? Kies bij Art-Net of sACN „Naar één node” en vul het adres hierboven in. Veel wifi-routers laten broadcast en multicast slecht door; zo stuurt Sterklicht rechtstreeks naar deze telefoon.\nsACN via multicast ziet de app voor universe 1 t/m 16.\n4. Zitten je nodes op een 2.x.x.x-netwerk, dan ziet de telefoon dat alleen als hij ook in dat netwerk zit.\nZet de app op de voorgrond: op de achtergrond luistert hij niet.</string>
+</resources>

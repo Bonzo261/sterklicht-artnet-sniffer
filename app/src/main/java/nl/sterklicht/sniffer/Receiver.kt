@@ -8,6 +8,14 @@ import java.net.MulticastSocket
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
+/** Waarom ontvangen niet (helemaal) lukt; het scherm maakt er een zin van. */
+sealed interface ReceiverError {
+    val port: Int
+    class CannotListen(override val port: Int, val cause: String) : ReceiverError
+    /** Aanmelden bij multicast mislukt; unicast komt nog wel binnen. */
+    class NoMulticast(override val port: Int) : ReceiverError
+}
+
 /**
  * Luistert op één UDP-poort (alle netwerkkaarten, ook broadcast) en meldt zich
  * desgewenst aan bij multicastgroepen. Draait in een eigen thread; [stop] wacht niet.
@@ -16,7 +24,7 @@ class Receiver(
     private val port: Int,
     private val multicastGroups: List<String> = emptyList(),
     private val onPacket: (buf: ByteArray, len: Int, from: String) -> Unit,
-    private val onError: (String?) -> Unit,
+    private val onError: (ReceiverError?) -> Unit,
 ) {
     @Volatile private var running = false
     @Volatile private var socket: MulticastSocket? = null
@@ -63,7 +71,7 @@ class Receiver(
                 }
             } catch (e: Exception) {
                 if (!running) break
-                onError("Kan niet luisteren op poort $port: ${e.message ?: e.javaClass.simpleName}")
+                onError(ReceiverError.CannotListen(port, e.message ?: e.javaClass.simpleName))
                 try {
                     Thread.sleep(2000)
                 } catch (_: InterruptedException) {
@@ -76,7 +84,7 @@ class Receiver(
     }
 
     /** Meldt zich aan bij de groepen, op de wifi-kaart als die er is. Geeft een fout terug of null. */
-    private fun joinGroups(s: MulticastSocket): String? {
+    private fun joinGroups(s: MulticastSocket): ReceiverError? {
         if (multicastGroups.isEmpty()) return null
         val nif = multicastInterface()
         var failed = 0
@@ -89,7 +97,7 @@ class Receiver(
             }
         }
         return if (failed == multicastGroups.size) {
-            "Kan me niet aanmelden voor multicast op poort $port; alleen unicast komt binnen."
+            ReceiverError.NoMulticast(port)
         } else {
             null
         }

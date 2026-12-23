@@ -16,6 +16,11 @@ class Monitor {
         val label get() = "${proto.label} $universe"
     }
 
+    /** Soort pakket zonder kanaalwaarden; [code] is de opcode, vector of startcode. */
+    data class OtherPacket(val kind: Kind, val code: Int) {
+        enum class Kind { ARTNET, SACN_VECTOR, SACN_START_CODE }
+    }
+
     private class Stream {
         val values = ByteArray(ArtNet.CHANNELS)
         val changedAt = LongArray(ArtNet.CHANNELS)
@@ -69,13 +74,13 @@ class Monitor {
         /** Per protocol: laatste pakket en afzenders. */
         val lastByProto: Map<Proto, Long>,
         val sourcesByProto: Map<Proto, List<String>>,
-        val otherPackets: Map<String, Long>,
+        val otherPackets: Map<OtherPacket, Long>,
         val ignored: Long,
     )
 
     private val lock = Any()
     private val streams = sortedMapOf<Key, Stream>()
-    private val other = linkedMapOf<String, Long>()
+    private val other = linkedMapOf<OtherPacket, Long>()
     private var ignored = 0L
 
     /** Een UDP-pakket van poort 6454. [now] in milliseconden (monotone klok). */
@@ -84,7 +89,7 @@ class Monitor {
         synchronized(lock) {
             when (p) {
                 null -> ignored++
-                is ArtNet.Other -> count("Art-Net ${ArtNet.opName(p.opCode)}")
+                is ArtNet.Other -> count(OtherPacket.Kind.ARTNET, p.opCode)
                 is ArtNet.Dmx -> {
                     val s = stream(Key(Proto.ARTNET, ArtNet.sterklichtUniverse(p.portAddress)), source, now)
                     s.protocolVersion = p.protocol
@@ -100,10 +105,10 @@ class Monitor {
         synchronized(lock) {
             when (p) {
                 null -> ignored++
-                is Sacn.Other -> count("sACN vector ${p.vector}")
+                is Sacn.Other -> count(OtherPacket.Kind.SACN_VECTOR, p.vector)
                 is Sacn.Data -> {
                     if (p.startCode != 0) {
-                        count("sACN startcode 0x%02X".format(p.startCode))
+                        count(OtherPacket.Kind.SACN_START_CODE, p.startCode)
                         return
                     }
                     val s = stream(Key(Proto.SACN, p.universe), source, now)
@@ -117,7 +122,8 @@ class Monitor {
         }
     }
 
-    private fun count(what: String) {
+    private fun count(kind: OtherPacket.Kind, code: Int) {
+        val what = OtherPacket(kind, code)
         other[what] = (other[what] ?: 0L) + 1
     }
 

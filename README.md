@@ -7,6 +7,9 @@ DMX uitstuurt via Art-Net en sACN. De telefoon luistert op het wifi-netwerk naar
 Art-Net (UDP-poort 6454) en sACN/E1.31 (UDP-poort 5568, multicast en unicast) en
 laat zien wat er binnenkomt, in dezelfde stijl als de lichttafel.
 
+De app volgt de taal van je telefoon: Nederlands als die op Nederlands staat, anders
+Engels. De teksten staan in `app/src/main/res/values-nl` en `app/src/main/res/values`.
+
 ## Wat je ziet
 
 - **Komt het aan?** Groot in beeld: *Ontvangt Art-Net + sACN*, *Signaal weg* of
@@ -37,7 +40,7 @@ installeren over de oude heen.
 ## Signaal krijgen
 
 1. Zet telefoon en Sterklicht-computer op hetzelfde netwerk.
-2. In Sterklicht: **Beheer › Netwerk instellen…**, kies de netwerkkaart van dat
+2. In Sterklicht: **Beheer › Netwerk › Uitgangen instellen…**, kies de netwerkkaart van dat
    netwerk en vink **Art-Net** en/of **sACN** aan.
 3. Komt er niets binnen? Kies **Naar één node** en vul het IP-adres in dat de app
    onderaan laat zien. Veel wifi-routers laten broadcast en multicast slecht door.

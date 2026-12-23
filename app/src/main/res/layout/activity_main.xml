@@ -57,7 +57,7 @@
             android:id="@+id/topStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Wacht"
+            android:text="@string/status_waiting_short"
             android:textColor="@color/muted"
             android:textSize="13sp" />
     </LinearLayout>
@@ -85,7 +85,7 @@
                 <TextView style="@style/Label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="DMX VAN STERKLICHT" />
+                    android:text="@string/label_dmx_from" />
 
                 <TextView
                     android:id="@+id/big"
@@ -94,7 +94,7 @@
                     android:fontFamily="sans-serif-black"
                     android:includeFontPadding="false"
                     android:paddingTop="4dp"
-                    android:text="Wacht op signaal…"
+                    android:text="@string/status_waiting"
                     android:textColor="@color/muted"
                     android:textSize="36sp" />
 
@@ -121,7 +121,7 @@
                         <TextView style="@style/Label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="PER SECONDE" />
+                            android:text="@string/label_per_second" />
                         <TextView style="@style/StatValue"
                             android:id="@+id/statRate"
                             android:layout_width="wrap_content"
@@ -137,7 +137,7 @@
                         <TextView style="@style/Label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="ONTVANGEN" />
+                            android:text="@string/label_received" />
                         <TextView style="@style/StatValue"
                             android:id="@+id/statTotal"
                             android:layout_width="wrap_content"
@@ -153,7 +153,7 @@
                         <TextView style="@style/Label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="GEMIST" />
+                            android:text="@string/label_missed" />
                         <TextView style="@style/StatValue"
                             android:id="@+id/statMissed"
                             android:layout_width="wrap_content"
@@ -190,7 +190,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Uitvoer"
+                        android:text="@string/output"
                         android:textColor="@color/text"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -215,7 +215,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="UNIVERSE" />
+                    android:text="@string/label_universe" />
 
                 <HorizontalScrollView
                     android:layout_width="match_parent"
@@ -256,7 +256,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Geel omrand = net veranderd. Tik een kanaal aan voor details."
+                    android:text="@string/grid_hint"
                     android:textColor="@color/muted"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -273,7 +273,7 @@
                     android:layout_width="0dp"
                     android:layout_height="52dp"
                     android:layout_weight="1"
-                    android:text="Vastzetten" />
+                    android:text="@string/hold" />
 
                 <Button style="@style/Btn"
                     android:id="@+id/reset"
@@ -281,7 +281,7 @@
                     android:layout_height="52dp"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="Tellers op nul" />
+                    android:text="@string/reset_counters" />
             </LinearLayout>
 
             <!-- ===== Hulp bij instellen ===== -->
@@ -292,7 +292,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Zo krijg je signaal"
+                    android:text="@string/help_title"
                     android:textColor="@color/text"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -312,6 +312,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:text="@string/help"
                     android:lineSpacingExtra="3dp"
                     android:textColor="@color/muted"
                     android:textSize="14sp" />

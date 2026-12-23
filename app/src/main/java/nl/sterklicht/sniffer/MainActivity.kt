@@ -22,8 +22,8 @@ class MainActivity : Activity() {
 
     private val monitor = Monitor()
     private var receivers = listOf<Receiver>()
-    @Volatile private var artNetError: String? = null
-    @Volatile private var sacnError: String? = null
+    @Volatile private var artNetError: ReceiverError? = null
+    @Volatile private var sacnError: ReceiverError? = null
 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -51,7 +51,6 @@ class MainActivity : Activity() {
     private lateinit var unitDmx: Button
     private lateinit var freeze: Button
     private lateinit var myIp: TextView
-    private lateinit var help: TextView
     private lateinit var others: TextView
 
     private val tick = object : Runnable {
@@ -83,7 +82,6 @@ class MainActivity : Activity() {
         unitDmx = findViewById(R.id.unitDmx)
         freeze = findViewById(R.id.freeze)
         myIp = findViewById(R.id.myIp)
-        help = findViewById(R.id.help)
         others = findViewById(R.id.others)
 
         val prefs = getPreferences(Context.MODE_PRIVATE)
@@ -95,12 +93,10 @@ class MainActivity : Activity() {
         freeze.setOnClickListener {
             frozen = !frozen
             freeze.isActivated = frozen
-            freeze.text = if (frozen) "Vastgezet – tik om los te laten" else "Vastzetten"
+            freeze.text = text(if (frozen) R.string.hold_active else R.string.hold)
         }
         findViewById<Button>(R.id.reset).setOnClickListener { monitor.resetCounters() }
         grid.onChannelTap = { refresh(force = true) }
-
-        help.text = HELP
     }
 
     override fun onStart() {
@@ -163,17 +159,19 @@ class MainActivity : Activity() {
         val now = SystemClock.elapsedRealtime()
         val s = monitor.summary(now)
         val receiving = s.lastDmx > 0 && now - s.lastDmx < LOST_MS
-        val err = listOfNotNull(artNetError, sacnError)
+        val err = listOfNotNull(artNetError, sacnError).map { errorText(it) }
 
         // Groot oordeel: komt er iets binnen, via welk protocol?
         val live = Monitor.Proto.values().filter { p ->
             (s.lastByProto[p] ?: 0L).let { it > 0 && now - it < LOST_MS }
         }
         when {
-            receiving -> status(R.color.ok, "Ontvangt", "Ontvangt " + live.joinToString(" + ") { it.label })
-            s.lastDmx > 0 -> status(R.color.bad, "Geen signaal", "Signaal weg")
-            artNetError != null && sacnError != null -> status(R.color.bad, "Fout", "Kan niet luisteren")
-            else -> status(R.color.muted, "Wacht", "Wacht op signaal…")
+            receiving -> status(R.color.ok, text(R.string.status_receiving_short),
+                text(R.string.status_receiving, live.joinToString(" + ") { it.label }))
+            s.lastDmx > 0 -> status(R.color.bad, text(R.string.status_lost_short), text(R.string.status_lost))
+            artNetError != null && sacnError != null -> status(R.color.bad,
+                text(R.string.status_error_short), text(R.string.status_error))
+            else -> status(R.color.muted, text(R.string.status_waiting_short), text(R.string.status_waiting))
         }
         sub.text = (Monitor.Proto.values().map { protoLine(it, s, now) } + err).joinToString("\n")
 
@@ -190,7 +188,7 @@ class MainActivity : Activity() {
         showWarnings(s, u, now)
 
         if (u == null) {
-            uniInfo.text = "Nog niets ontvangen."
+            uniInfo.text = text(R.string.nothing_yet)
         } else {
             uniInfo.text = streamInfo(u)
             if (!frozen || force) {
@@ -203,26 +201,26 @@ class MainActivity : Activity() {
             val ch = grid.selected
             chanDetail.text = if (ch >= 0) {
                 val v = grid.values[ch].toInt() and 0xff
-                val ago = if (grid.changedAt[ch] == 0L) "nog niet veranderd"
-                else "${seconds(now - grid.changedAt[ch])} geleden veranderd"
-                "Kanaal ${ch + 1}: $v (${(v * 100 + 127) / 255}%) · $ago"
+                val ago = if (grid.changedAt[ch] == 0L) text(R.string.channel_unchanged)
+                else text(R.string.channel_changed, duration(now - grid.changedAt[ch]))
+                text(R.string.channel_detail, ch + 1, v, (v * 100 + 127) / 255, ago)
             } else ""
         }
 
         others.text = buildString {
             if (s.otherPackets.isNotEmpty()) {
-                append("Andere pakketten: ")
-                append(s.otherPackets.entries.joinToString(", ") { "${it.key} ${it.value}×" })
+                val list = s.otherPackets.entries.joinToString(", ") { "${otherText(it.key)} ${it.value}×" }
+                append(text(R.string.other_packets, list))
             }
             if (s.ignored > 0) {
                 if (isNotEmpty()) append('\n')
-                append("Onbekende pakketten op poort ${ArtNet.PORT}/${Sacn.PORT}: ${s.ignored}×")
+                append(text(R.string.unknown_packets, ArtNet.PORT, Sacn.PORT, s.ignored))
             }
         }
 
         if (now - lastIpCheck > 3000) {
             lastIpCheck = now
-            myIp.text = localAddresses().ifEmpty { listOf("geen netwerk") }.joinToString("\n")
+            myIp.text = localAddresses().ifEmpty { listOf(text(R.string.no_network)) }.joinToString("\n")
         }
     }
 
@@ -231,42 +229,39 @@ class MainActivity : Activity() {
         val last = s.lastByProto[p] ?: 0L
         val n = s.streams.count { it.proto == p }
         return when {
-            last == 0L -> "${p.label}: niets ontvangen"
-            now - last < LOST_MS -> "${p.label}: van ${s.sourcesByProto[p].orEmpty().joinToString(", ")} · " +
-                "$n universe${if (n == 1) "" else "s"}"
-            else -> "${p.label}: weg sinds ${seconds(now - last)}"
+            last == 0L -> text(R.string.proto_nothing, p.label)
+            now - last < LOST_MS -> text(R.string.proto_from, p.label,
+                s.sourcesByProto[p].orEmpty().joinToString(", "), plural(R.plurals.universes, n.toLong()))
+            else -> text(R.string.proto_lost, p.label, duration(now - last))
         }
     }
 
     private fun streamInfo(u: Monitor.StreamInfo): String {
         val k = u.key
-        val common = "${u.length} kanalen · ${u.perSecond}/s · van ${u.source}"
+        val common = text(R.string.stream_common, u.length, u.perSecond, u.source)
         return when (k.proto) {
-            Monitor.Proto.ARTNET -> "Universe ${k.universe} = Art-Net " +
-                "${ArtNet.portAddressText(k.universe - 1)} · $common · protocol ${u.protocolVersion}"
-            Monitor.Proto.SACN -> "Universe ${k.universe} = sACN ${k.universe} " +
-                "(multicast ${Sacn.multicastAddress(k.universe)}) · $common · " +
-                "bron „${u.sourceName}” · prioriteit ${u.priority}"
+            Monitor.Proto.ARTNET -> text(R.string.stream_artnet, k.universe,
+                ArtNet.portAddressText(k.universe - 1), common, u.protocolVersion)
+            Monitor.Proto.SACN -> text(R.string.stream_sacn, k.universe,
+                Sacn.multicastAddress(k.universe), common, u.sourceName, u.priority)
         }
     }
 
     private fun showWarnings(s: Monitor.Summary, u: Monitor.StreamInfo?, now: Long) {
         val lines = mutableListOf<String>()
         if (u?.otherSource != null) {
-            lines += "Twee bronnen sturen ${u.key.proto.label} naar universe ${u.key.universe}: " +
-                "${u.otherSource} en ${u.source}. Draait Sterklicht twee keer, of zendt er nog een tafel?"
+            lines += text(R.string.warn_two_sources, u.key.proto.label, u.key.universe,
+                u.otherSource, u.source)
         }
         if (u != null && now - u.lastSeen < LOST_MS && u.perSecond in 1 until EXPECTED_MIN) {
-            lines += "Maar ${u.perSecond} pakketten per seconde; Sterklicht stuurt er 44. " +
-                "De wifi laat pakketten vallen, of Sterklicht heeft het druk."
+            lines += plural(R.plurals.warn_slow, u.perSecond.toLong())
         }
         if (u != null && u.terminated) {
-            lines += "Sterklicht heeft de sACN-stroom van universe ${u.key.universe} netjes beëindigd " +
-                "(afgesloten of sACN uitgezet)."
+            lines += text(R.string.warn_terminated, u.key.universe)
         }
-        if (u != null && u.preview) lines += "Deze sACN-stroom is als voorvertoning gemarkeerd; nodes negeren hem."
-        if (s.missed > 0) lines += "${s.missed} pakketten gemist (volgnummer sprong vooruit)."
-        if (s.outOfOrder > 0) lines += "${s.outOfOrder} pakketten in de verkeerde volgorde of dubbel."
+        if (u != null && u.preview) lines += text(R.string.warn_preview)
+        if (s.missed > 0) lines += plural(R.plurals.warn_missed, s.missed)
+        if (s.outOfOrder > 0) lines += plural(R.plurals.warn_out_of_order, s.outOfOrder)
         warn.visibility = if (lines.isEmpty()) View.GONE else View.VISIBLE
         warn.text = lines.joinToString("\n")
     }
@@ -305,10 +300,31 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ hulpjes
 
-    private fun seconds(ms: Long): String = when {
-        ms < 60_000 -> String.format(Locale("nl", "NL"), "%.1f s", ms / 1000.0)
-        ms < 3_600_000 -> "${ms / 60_000} min"
-        else -> "${ms / 3_600_000} uur"
+    /** Taal van de getoonde teksten; op bijv. een Duitse telefoon is dat Engels. */
+    private val locale by lazy { Locale.forLanguageTag(getString(R.string.language_tag)) }
+
+    /** Tekst in de taal van de telefoon, met getallen in diezelfde taal. */
+    private fun text(id: Int, vararg args: Any?): String =
+        if (args.isEmpty()) getString(id) else String.format(locale, getString(id), *args)
+
+    private fun plural(id: Int, n: Long): String =
+        String.format(locale, resources.getQuantityString(id, n.coerceAtMost(1000L).toInt()), n)
+
+    private fun duration(ms: Long): String = when {
+        ms < 60_000 -> text(R.string.seconds, ms / 1000.0)
+        ms < 3_600_000 -> text(R.string.minutes, ms / 60_000)
+        else -> text(R.string.hours, ms / 3_600_000)
+    }
+
+    private fun errorText(e: ReceiverError): String = when (e) {
+        is ReceiverError.CannotListen -> text(R.string.error_listen, e.port, e.cause)
+        is ReceiverError.NoMulticast -> text(R.string.error_multicast, e.port)
+    }
+
+    private fun otherText(p: Monitor.OtherPacket): String = when (p.kind) {
+        Monitor.OtherPacket.Kind.ARTNET -> "Art-Net ${ArtNet.opName(p.code)}"
+        Monitor.OtherPacket.Kind.SACN_VECTOR -> text(R.string.other_sacn_vector, p.code)
+        Monitor.OtherPacket.Kind.SACN_START_CODE -> text(R.string.other_sacn_start_code, p.code)
     }
 
     /** IPv4-adressen van dit toestel, wifi eerst. */
@@ -362,14 +378,5 @@ class MainActivity : Activity() {
         const val EXPECTED_MIN = 30
         /** Voor zoveel sACN-universes meldt de app zich aan bij de multicastgroep. */
         const val SACN_UNIVERSES = 16
-
-        val HELP = """
-            1. Telefoon en Sterklicht-computer op hetzelfde netwerk (wifi).
-            2. In Sterklicht: Beheer › Netwerk instellen… › kies de netwerkkaart van dat netwerk en vink Art-Net en/of sACN aan.
-            3. Komt er niets binnen? Kies bij Art-Net of sACN „Naar één node” en vul het adres hierboven in. Veel wifi-routers laten broadcast en multicast slecht door; zo stuurt Sterklicht rechtstreeks naar deze telefoon.
-            sACN via multicast ziet de app voor universe 1 t/m 16.
-            4. Zitten je nodes op een 2.x.x.x-netwerk, dan ziet de telefoon dat alleen als hij ook in dat netwerk zit.
-            Zet de app op de voorgrond: op de achtergrond luistert hij niet.
-        """.trimIndent()
     }
 }
