@@ -56,3 +56,7 @@ draaien met `./gradlew testDebugUnitTest`.
 
 De sleutel `app/sterklicht-sniffer.keystore` staat bewust in de repo, zodat elke
 build dezelfde handtekening heeft. Hij is alleen voor deze testapp.
+
+## Licentie
+
+De sniffer hoort bij Sterklicht en heeft dezelfde licentie: vrije software onder de [GNU General Public License versie 3](LICENSE) (of later). Je mag hem gebruiken, delen en aanpassen; wie een aangepaste versie verspreidt, moet die ook onder de GPL en met broncode delen.
