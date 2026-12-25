@@ -1,5 +1,7 @@
 # Sterklicht Art-Net Sniffer
 
+Nederlands · [English](README.en.md)
+
 _Controleert Art-Net én sACN._
 
 Android-app om te controleren of [Sterklicht](https://github.com/Bonzo261/sterklicht)
