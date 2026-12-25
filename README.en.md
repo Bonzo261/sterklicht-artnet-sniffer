@@ -57,3 +57,7 @@ sACN code with `./gradlew testDebugUnitTest`.
 
 The key `app/sterklicht-sniffer.keystore` is in the repository on purpose, so that every
 build has the same signature. It is only for this test app.
+
+## Licence
+
+The sniffer is part of Sterklicht and has the same licence: free software under the [GNU General Public License version 3](LICENSE) (or later). You may use, share and change it; if you distribute a modified version, you must also do so under the GPL and with the source code.
